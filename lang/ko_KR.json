@@ -83,5 +83,7 @@
   "genre_jazz": "재즈",
   "genre_classical": "클래식",
   "genre_talk": "토크",
-  "genre_oldies": "올디스"
+  "genre_oldies": "올디스",
+  "network_permission_reason": "라디오가 이 방송국의 오디오 스트림에 연결하도록 허용",
+  "network_permission_denied": "{host}에 대한 네트워크 액세스가 허용되지 않았습니다"
 }

@@ -83,5 +83,7 @@
   "genre_jazz": "ジャズ",
   "genre_classical": "クラシック",
   "genre_talk": "トーク",
-  "genre_oldies": "オールディーズ"
+  "genre_oldies": "オールディーズ",
+  "network_permission_reason": "ラジオがこの局の音声ストリームに接続できるようにする",
+  "network_permission_denied": "{host} へのネットワークアクセスが許可されませんでした"
 }

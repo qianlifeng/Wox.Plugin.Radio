@@ -6,12 +6,22 @@
     "Name": "i18n:radio_name",
     "Description": "i18n:radio_description",
     "Author": "qianlifeng",
-    "Version": "1.1.1",
-    "MinWoxVersion": "2.5.0",
-    "Runtime": "nodejs",
+    "Version": "2.0.0",
+    "MinWoxVersion": "2.5.2",
+    "Runtime": "wasm",
     "Website": "https://github.com/qianlifeng/Wox.Plugin.Radio",
-    "Entry": "index.js",
+    "Entry": "plugin.wasm",
     "Icon": "relative:images/radio.png",
+    "Permissions": {
+        "Network": [
+            "de1.api.radio-browser.info"
+        ],
+        "AllowCustomNetwork": true,
+        "Capabilities": [
+            "audio",
+            "alarm"
+        ]
+    },
     "I18n": {
         "en_US": {
             "radio_name": "Radio",

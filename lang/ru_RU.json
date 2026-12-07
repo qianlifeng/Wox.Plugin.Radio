@@ -83,5 +83,7 @@
   "genre_jazz": "джаз",
   "genre_classical": "классика",
   "genre_talk": "разговорное радио",
-  "genre_oldies": "ретро"
+  "genre_oldies": "ретро",
+  "network_permission_reason": "Разрешить радио подключаться к аудиопотоку этой станции",
+  "network_permission_denied": "Сетевой доступ к {host} не предоставлен"
 }

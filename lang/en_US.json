@@ -83,5 +83,7 @@
   "genre_jazz": "jazz",
   "genre_classical": "classical",
   "genre_talk": "talk",
-  "genre_oldies": "oldies"
+  "genre_oldies": "oldies",
+  "network_permission_reason": "Allow Radio to connect to this station's audio stream",
+  "network_permission_denied": "Network access to {host} was not granted"
 }

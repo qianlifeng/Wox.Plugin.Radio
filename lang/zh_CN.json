@@ -83,5 +83,7 @@
   "genre_jazz": "爵士",
   "genre_classical": "古典",
   "genre_talk": "谈话",
-  "genre_oldies": "怀旧金曲"
+  "genre_oldies": "怀旧金曲",
+  "network_permission_reason": "允许电台连接到此音频流服务器",
+  "network_permission_denied": "未获得访问 {host} 的网络权限"
 }
