@@ -550,7 +550,11 @@ pub fn query_stations(
     res.rows.iter().map(|r| row_to_station(r)).collect()
 }
 
-pub fn find_station(ctx: &Context, api: &WoxApi, uuid: &str) -> Option<Station> {
+pub fn find_station_result(
+    ctx: &Context,
+    api: &WoxApi,
+    uuid: &str,
+) -> Result<Option<Station>, String> {
     let res = api.db_query(
         ctx,
         DbQueryOption::new(
@@ -562,9 +566,13 @@ pub fn find_station(ctx: &Context, api: &WoxApi, uuid: &str) -> Option<Station> 
         .scope(DbScope::Cache),
     );
     if !res.success {
-        return None;
+        return Err(res.err_msg);
     }
-    res.rows.first().map(|r| row_to_station(r))
+    Ok(res.rows.first().map(|r| row_to_station(r)))
+}
+
+pub fn find_station(ctx: &Context, api: &WoxApi, uuid: &str) -> Option<Station> {
+    find_station_result(ctx, api, uuid).ok().flatten()
 }
 
 pub fn choose_station_from_db(

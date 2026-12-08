@@ -4,10 +4,10 @@ pub mod player;
 pub mod player_view;
 
 use crate::directory::{
-    choose_station, choose_station_from_db, find_station, load_meta_and_categories,
-    matches_filter, matches_saved_station, now_ms, pseudo_random_usize, query_stations,
-    sync_page, sync_quick, Categories, DirectoryCategory, PageSyncOutcome, Station,
-    StationFilter, REFRESH_INTERVAL_MS, RETRY_INTERVAL_MS,
+    choose_station, choose_station_from_db, find_station, find_station_result,
+    load_meta_and_categories, matches_filter, matches_saved_station, now_ms, pseudo_random_usize,
+    query_stations, sync_page, sync_quick, Categories, DirectoryCategory, PageSyncOutcome,
+    Station, StationFilter, REFRESH_INTERVAL_MS, RETRY_INTERVAL_MS,
 };
 use crate::i18n::{chinese, english, radio_locale, RadioLocale, RadioMessage};
 use crate::player::{station_subtitle, PlaybackState, PlaybackStatus};
@@ -22,9 +22,9 @@ use wox_plugin::{
     AudioMetadata, Context, ContextData, ControlAudioOption, CreateAlarmOption, InitParams,
     ListNetworkPermissionsOption, LogLevel, NetworkPermissionRequestOption, PlainQuery,
     PlayAudioOption, PluginAlarm, PluginResult, Query, QueryLayout, QueryRefinement,
-    QueryRefinementOption, QueryResponse, QueryResult, QueryResultTail, RefreshQueryParam,
-    SetSettingOption, ShowToastMsgOption, UpdatableResult, WoxApi, WoxImage, WoxPlugin,
-    WoxPreview, WoxViewPreviewEvent,
+    QueryRefinementOption, QueryResponse, QueryResult, QueryResultRestore, QueryResultTail,
+    RefreshQueryParam, RestoreQueryResultRequest, SetSettingOption, ShowToastMsgOption,
+    UpdatableResult, WoxApi, WoxImage, WoxPlugin, WoxPreview, WoxViewPreviewEvent,
 };
 
 const ICON_RADIO: &str = "images/radio.png";
@@ -429,14 +429,128 @@ fn station_result(
         }))
         .with_prevent_hide(true);
 
+    let mut restore_data = ContextData::new();
+    restore_data.insert("kind".to_string(), "station".to_string());
+    restore_data.insert("stationuuid".to_string(), station.stationuuid.clone());
+
     QueryResult::new(&station.name)
         .with_id(id)
         .with_identity_key(&station.stationuuid)
+        .with_restore(QueryResultRestore::new().with_data(restore_data))
         .with_subtitle(station_subtitle(station, locale))
         .with_icon(icon)
         .with_group(group, group_score)
         .with_tails(tails)
         .with_actions(vec![play_action, fav_action])
+}
+
+fn filter_scope_label(filter: &StationFilter, locale: &RadioLocale) -> (bool, String) {
+    let mut selections = Vec::new();
+    for group in FILTER_GROUPS {
+        if let Some(val) = group.filter_value(filter) {
+            selections.push(group.label(locale, val, val));
+        }
+    }
+    let filtered = !selections.is_empty();
+    let scope = if selections.is_empty() {
+        locale.t("all_stations")
+    } else {
+        selections.join(" · ")
+    };
+    (filtered, scope)
+}
+
+fn quick_action_restore(kind: &str, filter: &StationFilter) -> (String, QueryResultRestore) {
+    let mut data = ContextData::new();
+    data.insert("kind".to_string(), kind.to_string());
+    if let Some(g) = &filter.genre {
+        data.insert("genre".to_string(), g.clone());
+    }
+    if let Some(c) = &filter.country {
+        data.insert("country".to_string(), c.clone());
+    }
+    if let Some(l) = &filter.language {
+        data.insert("language".to_string(), l.clone());
+    }
+    let identity_key = if filter.is_empty() {
+        format!("radio:action:{kind}")
+    } else {
+        format!(
+            "radio:action:{kind}:{}:{}:{}",
+            filter.genre.as_deref().unwrap_or(""),
+            filter.country.as_deref().unwrap_or(""),
+            filter.language.as_deref().unwrap_or("")
+        )
+    };
+    let restore = QueryResultRestore::new()
+        .with_data(data)
+        .with_exclude_from_homepage(true);
+    (identity_key, restore)
+}
+
+fn build_next_result(
+    ctx: &Context,
+    api: &WoxApi,
+    filter: &StationFilter,
+    locale: &'static RadioLocale,
+) -> QueryResult {
+    let (_, scope) = filter_scope_label(filter, locale);
+    let (identity_key, restore) = quick_action_restore("next", filter);
+    let next_filter = filter.clone();
+    let next_action = api
+        .action(ctx, locale.t("play_next"), move |act_ctx, act_api, _| {
+            change_station(act_ctx, act_api, &next_filter, false, locale);
+        })
+        .with_prevent_hide(true);
+
+    QueryResult::new(locale.t("next_station"))
+        .with_id("next")
+        .with_identity_key(identity_key)
+        .with_restore(restore)
+        .with_subtitle(
+            locale.t_msg(&RadioMessage::key("next_in_scope").with("scope", scope.as_str())),
+        )
+        .with_icon(WoxImage::svg(ICON_NEXT_SVG))
+        .with_group(locale.t("quick_listen"), 100)
+        .with_score(100)
+        .with_actions(vec![next_action])
+}
+
+fn build_explore_result(
+    ctx: &Context,
+    api: &WoxApi,
+    filter: &StationFilter,
+    locale: &'static RadioLocale,
+) -> QueryResult {
+    let (filtered, scope) = filter_scope_label(filter, locale);
+    let (identity_key, restore) = quick_action_restore("explore", filter);
+    let explore_filter = filter.clone();
+    let explore_action = api
+        .action(ctx, locale.t("play_random"), move |act_ctx, act_api, _| {
+            change_station(act_ctx, act_api, &explore_filter, true, locale);
+        })
+        .with_prevent_hide(true);
+
+    QueryResult::new(locale.t(if filtered {
+        "explore_elsewhere"
+    } else {
+        "random_station"
+    }))
+    .with_id("explore")
+    .with_identity_key(identity_key)
+    .with_restore(restore)
+    .with_subtitle(locale.t_msg(
+        &RadioMessage::key(if filtered {
+            "random_outside"
+        } else {
+            "random_all"
+        })
+        .with("scope", scope.as_str()),
+    ))
+    .with_icon(WoxImage::svg(ICON_RANDOM_SVG))
+    .with_group(locale.t("quick_listen"), 100)
+    .with_score(90)
+    .with_actions(vec![explore_action])
 }
 
 fn update_all_views(api: &WoxApi) {
@@ -1227,61 +1341,11 @@ impl WoxPlugin for RadioPlugin {
             query.trigger_keyword.as_str()
         };
 
-        let mut selections = Vec::new();
-        for group in FILTER_GROUPS {
-            if let Some(val) = group.filter_value(&filter) {
-                selections.push(group.label(locale, val, val));
-            }
-        }
-        let filtered = !selections.is_empty();
-        let scope = if selections.is_empty() {
-            locale.t("all_stations")
-        } else {
-            selections.join(" · ")
-        };
-
-        let next_filter = filter.clone();
-        let next_action = api
-            .action(ctx, locale.t("play_next"), move |act_ctx, act_api, _| {
-                change_station(act_ctx, act_api, &next_filter, false, locale);
-            })
-            .with_prevent_hide(true);
-
-        let explore_filter = filter.clone();
-        let explore_action = api
-            .action(ctx, locale.t("play_random"), move |act_ctx, act_api, _| {
-                change_station(act_ctx, act_api, &explore_filter, true, locale);
-            })
-            .with_prevent_hide(true);
+        let (filtered, _) = filter_scope_label(&filter, locale);
 
         let mut results = vec![
-            QueryResult::new(locale.t("next_station"))
-                .with_id("next")
-                .with_subtitle(
-                    locale.t_msg(&RadioMessage::key("next_in_scope").with("scope", scope.as_str())),
-                )
-                .with_icon(WoxImage::svg(ICON_NEXT_SVG))
-                .with_group(locale.t("quick_listen"), 100)
-                .with_score(100)
-                .with_actions(vec![next_action]),
-            QueryResult::new(locale.t(if filtered {
-                "explore_elsewhere"
-            } else {
-                "random_station"
-            }))
-            .with_id("explore")
-            .with_subtitle(locale.t_msg(
-                &RadioMessage::key(if filtered {
-                    "random_outside"
-                } else {
-                    "random_all"
-                })
-                .with("scope", scope.as_str()),
-            ))
-            .with_icon(WoxImage::svg(ICON_RANDOM_SVG))
-            .with_group(locale.t("quick_listen"), 100)
-            .with_score(90)
-            .with_actions(vec![explore_action]),
+            build_next_result(ctx, api, &filter, locale),
+            build_explore_result(ctx, api, &filter, locale),
         ];
 
         if catalog_count > 0 {
@@ -1508,6 +1572,104 @@ impl WoxPlugin for RadioPlugin {
             _ => {}
         }
         Ok(())
+    }
+
+    fn restore_query_result(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        request: RestoreQueryResultRequest,
+    ) -> PluginResult<Option<QueryResult>> {
+        let locale_tag = api.get_translation(ctx, "radio_locale");
+        let locale = radio_locale(&locale_tag);
+        let kind = request.data.get("kind").map(String::as_str).unwrap_or("");
+
+        if kind == "next" || kind == "explore" {
+            let filter_val = |k: &str| {
+                request
+                    .data
+                    .get(k)
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty() && *s != "all")
+                    .map(String::from)
+            };
+            let filter = StationFilter {
+                genre: filter_val("genre"),
+                country: filter_val("country"),
+                language: filter_val("language"),
+            };
+            return Ok(Some(if kind == "next" {
+                build_next_result(ctx, api, &filter, locale)
+            } else {
+                build_explore_result(ctx, api, &filter, locale)
+            }));
+        }
+
+        let uuid = request
+            .data
+            .get("stationuuid")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(request.identity_key.as_str())
+            .trim();
+        if uuid.is_empty() {
+            return Ok(None);
+        }
+
+        let (catalog_count, favorites, recent, playback, session_key) = {
+            let guard = lock_state();
+            (
+                guard.catalog_count,
+                guard.favorites.clone(),
+                guard.recent.clone(),
+                guard.playback.clone(),
+                guard.last_session_key.clone(),
+            )
+        };
+
+        let (catalog_station, catalog_err) = if catalog_count > 0 {
+            match find_station_result(ctx, api, uuid) {
+                Ok(station) => (station, None),
+                Err(err) => (None, Some(err)),
+            }
+        } else {
+            (None, None)
+        };
+        let fav_station = favorites.iter().find(|s| s.stationuuid == uuid).cloned();
+        let recent_station = recent.iter().find(|s| s.stationuuid == uuid).cloned();
+
+        let Some(station) = catalog_station
+            .or_else(|| fav_station.clone())
+            .or_else(|| recent_station.clone())
+        else {
+            if let Some(err) = catalog_err {
+                return Err(err);
+            }
+            if catalog_count == 0 {
+                return Err("Radio station catalog is not ready yet".to_string());
+            }
+            return Ok(None);
+        };
+
+        let (group, group_score) = if fav_station.is_some() {
+            (locale.t("favorites"), 40)
+        } else if recent_station.is_some() {
+            (locale.t("recently_played"), 30)
+        } else {
+            (locale.t("stations"), 10)
+        };
+
+        Ok(Some(station_result(
+            ctx,
+            api,
+            &station,
+            locale,
+            group,
+            group_score,
+            &playback,
+            &favorites,
+            &session_key,
+        )))
     }
 }
 
