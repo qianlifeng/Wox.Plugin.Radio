@@ -102,7 +102,8 @@ fn chart_points() -> Vec<Value> {
 fn chart_colors() -> Vec<Value> {
     let mut colors = Vec::with_capacity(WAVE_COLUMN_COUNT * WAVE_ROW_COUNT + 2);
     for row in 0..WAVE_ROW_COUNT {
-        let opacity = 0.015 + (0.485 * ((WAVE_ROW_COUNT - 1 - row) as f64)) / ((WAVE_ROW_COUNT - 1) as f64);
+        let opacity =
+            0.015 + (0.485 * ((WAVE_ROW_COUNT - 1 - row) as f64)) / ((WAVE_ROW_COUNT - 1) as f64);
         let alpha = (255.0 * opacity).round() as u8;
         let light = format!("#000000{alpha:02x}");
         let dark = format!("#ffffff{alpha:02x}");

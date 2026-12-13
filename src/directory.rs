@@ -273,7 +273,10 @@ pub fn ensure_schema(ctx: &Context, api: &WoxApi) -> Result<(), String> {
             vec![],
         ),
     ];
-    let res = api.db_exec(ctx, DbExecOption::batch(CATALOG_DB, stmts).scope(DbScope::Cache));
+    let res = api.db_exec(
+        ctx,
+        DbExecOption::batch(CATALOG_DB, stmts).scope(DbScope::Cache),
+    );
     if !res.success {
         return Err(res.err_msg);
     }
@@ -472,7 +475,8 @@ fn build_filter_where(
     let term = search.trim().to_ascii_lowercase();
     if !term.is_empty() {
         let pattern = format!("%{}%", escape_like(&term));
-        all_clauses.push("(name_lower LIKE ? ESCAPE '\\' OR tags_norm LIKE ? ESCAPE '\\')".to_string());
+        all_clauses
+            .push("(name_lower LIKE ? ESCAPE '\\' OR tags_norm LIKE ? ESCAPE '\\')".to_string());
         args.push(json!(pattern));
         args.push(json!(pattern));
     }
@@ -543,7 +547,12 @@ pub fn query_stations(
         "SELECT stationuuid, name, url_resolved, countrycode, country, language, tags, bitrate, favicon
          FROM stations {where_sql} ORDER BY rank ASC LIMIT ?"
     );
-    let res = api.db_query(ctx, DbQueryOption::new(CATALOG_DB, sql).args(args).scope(DbScope::Cache));
+    let res = api.db_query(
+        ctx,
+        DbQueryOption::new(CATALOG_DB, sql)
+            .args(args)
+            .scope(DbScope::Cache),
+    );
     if !res.success {
         return Vec::new();
     }
@@ -582,7 +591,8 @@ pub fn choose_station_from_db(
     current_id: &str,
     outside: bool,
 ) -> Option<Station> {
-    let (where_sql, args) = build_filter_where("", filter, outside && !filter.is_empty(), Some(current_id));
+    let (where_sql, args) =
+        build_filter_where("", filter, outside && !filter.is_empty(), Some(current_id));
     let count_sql = format!("SELECT COUNT(*) FROM stations {where_sql}");
     let count_res = api.db_query(
         ctx,
@@ -694,8 +704,11 @@ fn insert_stations_into(
             .collect();
         let res = api.db_exec(
             ctx,
-            DbExecOption::batch(CATALOG_DB, vec![DbStatement::with_rows(sql.clone(), rows_args)])
-                .scope(DbScope::Cache),
+            DbExecOption::batch(
+                CATALOG_DB,
+                vec![DbStatement::with_rows(sql.clone(), rows_args)],
+            )
+            .scope(DbScope::Cache),
         );
         if !res.success {
             return Err(res.err_msg);
@@ -719,22 +732,40 @@ fn write_categories(ctx: &Context, api: &WoxApi, stations: &[Station]) -> Result
             *languages.entry(l).or_insert(0) += 1;
         }
         if !s.countrycode.is_empty() {
-            let entry = countries
-                .entry(s.countrycode.clone())
-                .or_insert_with(|| (if s.country.is_empty() { s.countrycode.clone() } else { s.country.clone() }, 0));
+            let entry = countries.entry(s.countrycode.clone()).or_insert_with(|| {
+                (
+                    if s.country.is_empty() {
+                        s.countrycode.clone()
+                    } else {
+                        s.country.clone()
+                    },
+                    0,
+                )
+            });
             entry.1 += 1;
         }
     }
 
-    let mut rows_args: Vec<Vec<Value>> = Vec::with_capacity(tags.len() + languages.len() + countries.len());
+    let mut rows_args: Vec<Vec<Value>> =
+        Vec::with_capacity(tags.len() + languages.len() + countries.len());
     for (name, count) in tags {
         rows_args.push(vec![json!("tag"), json!(name), json!(name), json!(count)]);
     }
     for (name, count) in languages {
-        rows_args.push(vec![json!("language"), json!(name), json!(name), json!(count)]);
+        rows_args.push(vec![
+            json!("language"),
+            json!(name),
+            json!(name),
+            json!(count),
+        ]);
     }
     for (code, (name, count)) in countries {
-        rows_args.push(vec![json!("country"), json!(code), json!(name), json!(count)]);
+        rows_args.push(vec![
+            json!("country"),
+            json!(code),
+            json!(name),
+            json!(count),
+        ]);
     }
 
     let clear = api.db_exec(
@@ -771,7 +802,10 @@ pub fn sync_quick(ctx: &Context, api: &WoxApi) -> Result<usize, String> {
         return Err("Radio Browser returned an empty directory".to_string());
     }
     let stmts = vec![DbStatement::new("DELETE FROM stations", vec![])];
-    let res = api.db_exec(ctx, DbExecOption::batch(CATALOG_DB, stmts).scope(DbScope::Cache));
+    let res = api.db_exec(
+        ctx,
+        DbExecOption::batch(CATALOG_DB, stmts).scope(DbScope::Cache),
+    );
     if !res.success {
         return Err(res.err_msg);
     }
@@ -848,7 +882,10 @@ pub fn sync_page(ctx: &Context, api: &WoxApi, page: usize) -> Result<PageSyncOut
 
     let swap_stmts = vec![
         DbStatement::new("DELETE FROM stations", vec![]),
-        DbStatement::new("INSERT INTO stations SELECT * FROM stations_staging", vec![]),
+        DbStatement::new(
+            "INSERT INTO stations SELECT * FROM stations_staging",
+            vec![],
+        ),
         DbStatement::new("DROP TABLE IF EXISTS stations_staging", vec![]),
         DbStatement::new(
             "INSERT OR REPLACE INTO meta (key, value) VALUES ('stage', 'full')",
@@ -868,7 +905,11 @@ pub fn sync_page(ctx: &Context, api: &WoxApi, page: usize) -> Result<PageSyncOut
     }
 
     if let Err(err) = rebuild_categories_from_stations(ctx, api) {
-        api.log(ctx, LogLevel::Error, format!("Radio categories rebuild failed: {err}"));
+        api.log(
+            ctx,
+            LogLevel::Error,
+            format!("Radio categories rebuild failed: {err}"),
+        );
     }
     let count = load_meta_and_categories(ctx, api)
         .map(|(m, _)| m.count as usize)

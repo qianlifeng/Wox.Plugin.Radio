@@ -2,12 +2,13 @@ pub mod directory;
 pub mod i18n;
 pub mod player;
 pub mod player_view;
+mod widget;
 
 use crate::directory::{
     choose_station, choose_station_from_db, find_station, find_station_result,
     load_meta_and_categories, matches_filter, matches_saved_station, now_ms, pseudo_random_usize,
-    query_stations, sync_page, sync_quick, Categories, DirectoryCategory, PageSyncOutcome,
-    Station, StationFilter, REFRESH_INTERVAL_MS, RETRY_INTERVAL_MS,
+    query_stations, sync_page, sync_quick, Categories, DirectoryCategory, PageSyncOutcome, Station,
+    StationFilter, REFRESH_INTERVAL_MS, RETRY_INTERVAL_MS,
 };
 use crate::i18n::{chinese, english, radio_locale, RadioLocale, RadioMessage};
 use crate::player::{station_subtitle, PlaybackState, PlaybackStatus};
@@ -19,15 +20,18 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use wox_plugin::{
     export_wox_plugin, AudioControlAction, AudioControlCommand, AudioEvent, AudioEventType,
-    AudioMetadata, Context, ContextData, ControlAudioOption, CreateAlarmOption, InitParams,
-    ListNetworkPermissionsOption, LogLevel, NetworkPermissionRequestOption, PlainQuery,
-    PlayAudioOption, PluginAlarm, PluginResult, Query, QueryLayout, QueryRefinement,
-    QueryRefinementOption, QueryResponse, QueryResult, QueryResultRestore, QueryResultTail,
-    RefreshQueryParam, RestoreQueryResultRequest, SetSettingOption, ShowToastMsgOption,
+    AudioMetadata, Context, ContextData, ControlAudioOption, CreateAlarmOption,
+    GetWidgetSnapshotsOption, GetWidgetSnapshotsResult, InitParams, ListNetworkPermissionsOption,
+    LogLevel, NetworkPermissionRequestOption, PlainQuery, PlayAudioOption, PluginAlarm,
+    PluginResult, Query, QueryLayout, QueryRefinement, QueryRefinementOption, QueryResponse,
+    QueryResult, QueryResultRestore, QueryResultTail, RefreshQueryParam, RestoreQueryResultRequest,
+    RunWidgetActionOption, RunWidgetActionResult, SetSettingOption, ShowToastMsgOption,
     UpdatableResult, WoxApi, WoxImage, WoxPlugin, WoxPreview, WoxViewPreviewEvent,
 };
 
 const ICON_RADIO: &str = "images/radio.png";
+const MAX_STREAM_RECONNECT_ATTEMPTS: u32 = 3;
+const STABLE_PLAYBACK_RESET_MS: i64 = 15_000;
 const ICON_NEXT_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 4v16l11-8zM19 5v14" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 const ICON_RANDOM_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 6h3c5 0 5 12 10 12h3m-3-3 3 3-3 3M4 18h3c2 0 3-2 4-4m3-4c1-2 2-4 4-4h2m-3-3 3 3-3 3" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 const ICON_ADD_FAV_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.4 6 .9-4.3 4.2 1 5.9L12 16.8 6.7 19.4l1-5.9L3.4 9.3l6-.9z"/></svg>"#;
@@ -74,11 +78,8 @@ impl FilterKind {
     }
 }
 
-const FILTER_GROUPS: [FilterKind; 3] = [
-    FilterKind::Genre,
-    FilterKind::Country,
-    FilterKind::Language,
-];
+const FILTER_GROUPS: [FilterKind; 3] =
+    [FilterKind::Genre, FilterKind::Country, FilterKind::Language];
 
 #[derive(Debug, Clone)]
 struct SessionState {
@@ -320,9 +321,8 @@ fn build_category_results(
                 FilterKind::Country => next_filter.country = Some(m.value.clone()),
                 FilterKind::Language => next_filter.language = Some(m.value.clone()),
             }
-            let subtitle_count = locale.t_msg(
-                &RadioMessage::key("station_count").with("count", m.count),
-            );
+            let subtitle_count =
+                locale.t_msg(&RadioMessage::key("station_count").with("count", m.count));
             let is_selected = m.group.filter_value(filter) == Some(m.value.as_str());
             let subtitle = if is_selected {
                 format!("{subtitle_count} · {}", locale.t("selected"))
@@ -386,10 +386,7 @@ fn station_result(
     } else {
         radio_icon()
     };
-    let tails = if playback
-        .station
-        .as_ref()
-        .map(|s| s.stationuuid.as_str())
+    let tails = if playback.station.as_ref().map(|s| s.stationuuid.as_str())
         == Some(station.stationuuid.as_str())
     {
         playing_tail(playback, locale)
@@ -410,7 +407,11 @@ fn station_result(
     let fav_action = api
         .action(
             ctx,
-            locale.t(if saved { "remove_favorite" } else { "add_favorite" }),
+            locale.t(if saved {
+                "remove_favorite"
+            } else {
+                "add_favorite"
+            }),
             move |act_ctx, act_api, _| {
                 set_favorite(
                     act_ctx,
@@ -539,14 +540,16 @@ fn build_explore_result(
     .with_id("explore")
     .with_identity_key(identity_key)
     .with_restore(restore)
-    .with_subtitle(locale.t_msg(
-        &RadioMessage::key(if filtered {
-            "random_outside"
-        } else {
-            "random_all"
-        })
-        .with("scope", scope.as_str()),
-    ))
+    .with_subtitle(
+        locale.t_msg(
+            &RadioMessage::key(if filtered {
+                "random_outside"
+            } else {
+                "random_all"
+            })
+            .with("scope", scope.as_str()),
+        ),
+    )
     .with_icon(WoxImage::svg(ICON_RANDOM_SVG))
     .with_group(locale.t("quick_listen"), 100)
     .with_score(90)
@@ -675,14 +678,14 @@ fn save_station_list(ctx: &Context, api: &WoxApi, key: &str, list: &[Station]) {
 
 fn extract_host_port(raw_url: &str) -> Option<String> {
     let trimmed = raw_url.trim();
-    let (default_port, rest) = if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://")
-    {
-        ("443", &trimmed[8..])
-    } else if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
-        ("80", &trimmed[7..])
-    } else {
-        return None;
-    };
+    let (default_port, rest) =
+        if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://") {
+            ("443", &trimmed[8..])
+        } else if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+            ("80", &trimmed[7..])
+        } else {
+            return None;
+        };
     let authority = rest.split(['/', '?', '#']).next()?.trim();
     if authority.is_empty() {
         return None;
@@ -702,7 +705,11 @@ fn extract_host_port(raw_url: &str) -> Option<String> {
         };
     }
     let mut parts = host_part.splitn(2, ':');
-    let host = parts.next()?.trim().trim_end_matches('.').to_ascii_lowercase();
+    let host = parts
+        .next()?
+        .trim()
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
     if host.is_empty() {
         return None;
     }
@@ -747,19 +754,23 @@ fn host_is_allowed(target: &str, allowed: &[String]) -> bool {
     allowed.iter().any(|pat| host_matches_pattern(target, pat))
 }
 
+fn list_allowed_hosts(ctx: &Context, api: &WoxApi) -> Vec<String> {
+    let perms = api.list_network_permissions(ctx, ListNetworkPermissionsOption::default());
+    perms
+        .manifest_hosts
+        .into_iter()
+        .chain(perms.granted_hosts)
+        .map(|h| h.to_ascii_lowercase())
+        .collect()
+}
+
 fn ensure_stream_network_permission(
     ctx: &Context,
     api: &WoxApi,
     stream_url: &str,
     reason: &str,
 ) -> Result<Vec<String>, String> {
-    let perms = api.list_network_permissions(ctx, ListNetworkPermissionsOption::default());
-    let mut allowed: Vec<String> = perms
-        .manifest_hosts
-        .into_iter()
-        .chain(perms.granted_hosts)
-        .map(|h| h.to_ascii_lowercase())
-        .collect();
+    let mut allowed = list_allowed_hosts(ctx, api);
 
     let Some(target) = extract_host_port(stream_url) else {
         return Ok(allowed);
@@ -781,6 +792,145 @@ fn ensure_stream_network_permission(
     } else {
         Err(target)
     }
+}
+
+fn start_station_stream(
+    ctx: &Context,
+    api: &WoxApi,
+    station: &Station,
+    locale: &'static RadioLocale,
+    allowed_hosts: &[String],
+    volume: i32,
+) {
+    let artwork_url = if station.favicon.starts_with("https://")
+        && extract_host_port(&station.favicon)
+            .map(|h| host_is_allowed(&h, allowed_hosts))
+            .unwrap_or(false)
+    {
+        station.favicon.clone()
+    } else {
+        String::new()
+    };
+    let metadata = AudioMetadata {
+        title: station.name.clone(),
+        artist: station_subtitle(station, locale),
+        album: locale.t("radio_name"),
+        artwork_url,
+        artwork_path: String::new(),
+        can_next: true,
+        can_previous: false,
+    };
+
+    let opt = PlayAudioOption::media_url(station.url_resolved.clone())
+        .volume(volume)
+        .spectrum_bands(8)
+        .metadata(metadata);
+
+    let res = api.play_audio(
+        ctx,
+        opt,
+        Some(Box::new(|ev_ctx, ev_api, ev| {
+            handle_audio_event(ev_ctx, ev_api, ev);
+        })),
+    );
+
+    if !res.success {
+        api.log(
+            ctx,
+            LogLevel::Warning,
+            format!(
+                "Radio PlayAudio failed for {} ({}): {}",
+                station.name, station.stationuuid, res.err_msg
+            ),
+        );
+    }
+
+    {
+        let mut guard = lock_state();
+        let still_same_station = guard
+            .playback
+            .station
+            .as_ref()
+            .map(|s| s.stationuuid == station.stationuuid)
+            .unwrap_or(false);
+        if still_same_station {
+            if res.success {
+                guard.playback.session_id = Some(res.session_id);
+            } else {
+                guard.playback.status = PlaybackStatus::Error;
+                guard.playback.session_id = None;
+                guard.playback.has_played = false;
+                guard.playback.playing_since_ms = 0;
+                guard.playback.reconnect_attempts = 0;
+                guard.playback.error = Some(if res.err_msg.is_empty() {
+                    RadioMessage::key("stream_unavailable")
+                } else {
+                    RadioMessage::key("stream_failed").with("error", res.err_msg)
+                });
+            }
+        }
+    }
+    update_all_views(api);
+}
+
+fn reconnect_station(
+    ctx: &Context,
+    api: &WoxApi,
+    station: Station,
+    locale: &'static RadioLocale,
+    attempt: u32,
+) {
+    let allowed_hosts = list_allowed_hosts(ctx, api);
+    if let Some(target) = extract_host_port(&station.url_resolved) {
+        if !host_is_allowed(&target, &allowed_hosts) {
+            let mut guard = lock_state();
+            if guard
+                .playback
+                .station
+                .as_ref()
+                .map(|s| s.stationuuid == station.stationuuid)
+                .unwrap_or(false)
+            {
+                guard.playback.status = PlaybackStatus::Error;
+                guard.playback.session_id = None;
+                guard.playback.has_played = false;
+                guard.playback.playing_since_ms = 0;
+                guard.playback.reconnect_attempts = 0;
+                guard.playback.error =
+                    Some(RadioMessage::key("network_permission_denied").with("host", target));
+            }
+            drop(guard);
+            update_all_views(api);
+            return;
+        }
+    }
+
+    let volume = {
+        let guard = lock_state();
+        let still_reconnecting = guard
+            .playback
+            .station
+            .as_ref()
+            .map(|s| s.stationuuid == station.stationuuid)
+            .unwrap_or(false)
+            && guard.playback.status == PlaybackStatus::Connecting
+            && guard.playback.session_id.is_none();
+        if !still_reconnecting {
+            return;
+        }
+        guard.playback.volume
+    };
+
+    api.log(
+        ctx,
+        LogLevel::Info,
+        format!(
+            "Radio auto-reconnecting {} (attempt {}/{})",
+            station.name, attempt, MAX_STREAM_RECONNECT_ATTEMPTS
+        ),
+    );
+    update_all_views(api);
+    start_station_stream(ctx, api, &station, locale, &allowed_hosts, volume);
 }
 
 fn play_station(ctx: &Context, api: &WoxApi, station: Station) {
@@ -807,13 +957,18 @@ fn play_station(ctx: &Context, api: &WoxApi, station: Station) {
                 guard.playback.station = Some(station);
                 guard.playback.status = PlaybackStatus::Error;
                 guard.playback.spectrum = None;
-                guard.playback.error = Some(
-                    RadioMessage::key("network_permission_denied").with("host", denied_host),
-                );
+                guard.playback.has_played = false;
+                guard.playback.playing_since_ms = 0;
+                guard.playback.reconnect_attempts = 0;
+                guard.playback.error =
+                    Some(RadioMessage::key("network_permission_denied").with("host", denied_host));
                 old_id
             };
             if let Some(old_id) = old_session_id {
-                api.control_audio(ctx, ControlAudioOption::new(old_id, AudioControlAction::Stop));
+                api.control_audio(
+                    ctx,
+                    ControlAudioOption::new(old_id, AudioControlAction::Stop),
+                );
             }
             update_all_views(api);
             return;
@@ -832,91 +987,65 @@ fn play_station(ctx: &Context, api: &WoxApi, station: Station) {
         guard.playback.station = Some(station.clone());
         guard.playback.status = PlaybackStatus::Connecting;
         guard.playback.spectrum = None;
+        guard.playback.has_played = false;
+        guard.playback.playing_since_ms = 0;
+        guard.playback.reconnect_attempts = 0;
         guard.playback.error = None;
         (guard.recent.clone(), guard.playback.volume, old_session_id)
     };
 
     if let Some(old_id) = old_session_id {
-        api.control_audio(ctx, ControlAudioOption::new(old_id, AudioControlAction::Stop));
+        api.control_audio(
+            ctx,
+            ControlAudioOption::new(old_id, AudioControlAction::Stop),
+        );
     }
 
     save_station_list(ctx, api, "recent", &recent_snapshot);
     update_all_views(api);
-
-    let artwork_url = if station.favicon.starts_with("https://")
-        && extract_host_port(&station.favicon)
-            .map(|h| host_is_allowed(&h, &allowed_hosts))
-            .unwrap_or(false)
-    {
-        station.favicon.clone()
-    } else {
-        String::new()
-    };
-    let metadata = AudioMetadata {
-        title: station.name.clone(),
-        artist: station_subtitle(&station, locale),
-        album: locale.t("radio_name"),
-        artwork_url,
-        artwork_path: String::new(),
-        can_next: true,
-        can_previous: false,
-    };
-
-    let opt = PlayAudioOption::media_url(station.url_resolved.clone())
-        .volume(volume)
-        .spectrum_bands(8)
-        .metadata(metadata);
-
-    let res = api.play_audio(
-        ctx,
-        opt,
-        Some(Box::new(|ev_ctx, ev_api, ev| {
-            handle_audio_event(ev_ctx, ev_api, ev);
-        })),
-    );
-
-    {
-        let mut guard = lock_state();
-        let still_same_station = guard
-            .playback
-            .station
-            .as_ref()
-            .map(|s| s.stationuuid == station.stationuuid)
-            .unwrap_or(false);
-        if still_same_station {
-            if res.success {
-                guard.playback.session_id = Some(res.session_id);
-            } else {
-                guard.playback.status = PlaybackStatus::Error;
-                guard.playback.session_id = None;
-                guard.playback.error = Some(if res.err_msg.is_empty() {
-                    RadioMessage::key("stream_unavailable")
-                } else {
-                    RadioMessage::key("stream_failed").with("error", res.err_msg)
-                });
-            }
-        }
-    }
-    update_all_views(api);
+    start_station_stream(ctx, api, &station, locale, &allowed_hosts, volume);
 }
 
 fn handle_audio_event(ctx: &Context, api: &WoxApi, ev: AudioEvent) {
     enum FollowUp {
         None,
         UpdateViews,
+        Reconnect {
+            station: Station,
+            locale: &'static RadioLocale,
+            attempt: u32,
+        },
         NextStation {
             filter: StationFilter,
             locale: &'static RadioLocale,
         },
     }
 
+    let mut warning_log: Option<String> = None;
+
     let follow_up = {
         let mut guard = lock_state();
         if guard.playback.session_id.as_deref() != Some(ev.session_id.as_str()) {
             return;
         }
+        let now = now_ms();
+        let reset_reconnect_if_stable = |playback: &mut PlaybackState| {
+            if playback.playing_since_ms > 0
+                && now.saturating_sub(playback.playing_since_ms) >= STABLE_PLAYBACK_RESET_MS
+            {
+                playback.reconnect_attempts = 0;
+            }
+            playback.playing_since_ms = 0;
+        };
+        let active_locale = guard
+            .sessions
+            .get(&guard.last_session_key)
+            .map(|s| s.locale)
+            .unwrap_or_else(english);
+
         match ev.event_type {
             AudioEventType::Connecting => {
+                reset_reconnect_if_stable(&mut guard.playback);
                 guard.playback.status = PlaybackStatus::Connecting;
                 guard.playback.error = None;
                 FollowUp::UpdateViews
@@ -924,9 +1053,15 @@ fn handle_audio_event(ctx: &Context, api: &WoxApi, ev: AudioEvent) {
             AudioEventType::Playing => {
                 guard.playback.status = PlaybackStatus::Playing;
                 guard.playback.error = None;
+                guard.playback.has_played = true;
+                if guard.playback.playing_since_ms == 0 {
+                    guard.playback.playing_since_ms = now;
+                }
                 FollowUp::UpdateViews
             }
             AudioEventType::Paused => {
+                guard.playback.playing_since_ms = 0;
+                guard.playback.reconnect_attempts = 0;
                 guard.playback.status = PlaybackStatus::Paused;
                 FollowUp::UpdateViews
             }
@@ -934,25 +1069,110 @@ fn handle_audio_event(ctx: &Context, api: &WoxApi, ev: AudioEvent) {
                 guard.playback.status = PlaybackStatus::Stopped;
                 guard.playback.spectrum = None;
                 guard.playback.session_id = None;
+                guard.playback.has_played = false;
+                guard.playback.playing_since_ms = 0;
+                guard.playback.reconnect_attempts = 0;
                 FollowUp::UpdateViews
             }
             AudioEventType::Ended => {
-                guard.playback.status = PlaybackStatus::Stopped;
-                guard.playback.spectrum = None;
-                guard.playback.session_id = None;
-                guard.playback.error = Some(RadioMessage::key("stream_ended"));
-                FollowUp::UpdateViews
+                reset_reconnect_if_stable(&mut guard.playback);
+                let station_name = guard
+                    .playback
+                    .station
+                    .as_ref()
+                    .map(|s| s.name.as_str())
+                    .unwrap_or("unknown");
+                warning_log = Some(format!(
+                    "Radio stream ended unexpectedly for {station_name} (has_played={}, attempt={})",
+                    guard.playback.has_played, guard.playback.reconnect_attempts
+                ));
+                if guard.playback.has_played
+                    && guard.playback.reconnect_attempts < MAX_STREAM_RECONNECT_ATTEMPTS
+                {
+                    if let Some(station) = guard.playback.station.clone() {
+                        guard.playback.reconnect_attempts += 1;
+                        let attempt = guard.playback.reconnect_attempts;
+                        guard.playback.status = PlaybackStatus::Connecting;
+                        guard.playback.spectrum = None;
+                        guard.playback.session_id = None;
+                        guard.playback.error = None;
+                        FollowUp::Reconnect {
+                            station,
+                            locale: active_locale,
+                            attempt,
+                        }
+                    } else {
+                        guard.playback.status = PlaybackStatus::Stopped;
+                        guard.playback.spectrum = None;
+                        guard.playback.session_id = None;
+                        guard.playback.has_played = false;
+                        guard.playback.reconnect_attempts = 0;
+                        guard.playback.error = Some(RadioMessage::key("stream_ended"));
+                        FollowUp::UpdateViews
+                    }
+                } else {
+                    guard.playback.status = PlaybackStatus::Stopped;
+                    guard.playback.spectrum = None;
+                    guard.playback.session_id = None;
+                    guard.playback.has_played = false;
+                    guard.playback.reconnect_attempts = 0;
+                    guard.playback.error = Some(RadioMessage::key("stream_ended"));
+                    FollowUp::UpdateViews
+                }
             }
             AudioEventType::Error => {
-                guard.playback.status = PlaybackStatus::Error;
-                guard.playback.spectrum = None;
-                guard.playback.session_id = None;
-                guard.playback.error = Some(if ev.error.is_empty() {
-                    RadioMessage::key("stream_unavailable")
+                reset_reconnect_if_stable(&mut guard.playback);
+                let station_name = guard
+                    .playback
+                    .station
+                    .as_ref()
+                    .map(|s| s.name.as_str())
+                    .unwrap_or("unknown");
+                warning_log = Some(format!(
+                    "Radio stream error for {station_name} (has_played={}, attempt={}): {}",
+                    guard.playback.has_played, guard.playback.reconnect_attempts, ev.error
+                ));
+                if guard.playback.has_played
+                    && guard.playback.reconnect_attempts < MAX_STREAM_RECONNECT_ATTEMPTS
+                {
+                    if let Some(station) = guard.playback.station.clone() {
+                        guard.playback.reconnect_attempts += 1;
+                        let attempt = guard.playback.reconnect_attempts;
+                        guard.playback.status = PlaybackStatus::Connecting;
+                        guard.playback.spectrum = None;
+                        guard.playback.session_id = None;
+                        guard.playback.error = None;
+                        FollowUp::Reconnect {
+                            station,
+                            locale: active_locale,
+                            attempt,
+                        }
+                    } else {
+                        guard.playback.status = PlaybackStatus::Error;
+                        guard.playback.spectrum = None;
+                        guard.playback.session_id = None;
+                        guard.playback.has_played = false;
+                        guard.playback.reconnect_attempts = 0;
+                        guard.playback.error = Some(if ev.error.is_empty() {
+                            RadioMessage::key("stream_unavailable")
+                        } else {
+                            RadioMessage::key("stream_failed").with("error", ev.error)
+                        });
+                        FollowUp::UpdateViews
+                    }
                 } else {
-                    RadioMessage::key("stream_failed").with("error", ev.error)
-                });
-                FollowUp::UpdateViews
+                    guard.playback.status = PlaybackStatus::Error;
+                    guard.playback.spectrum = None;
+                    guard.playback.session_id = None;
+                    guard.playback.has_played = false;
+                    guard.playback.reconnect_attempts = 0;
+                    guard.playback.error = Some(if ev.error.is_empty() {
+                        RadioMessage::key("stream_unavailable")
+                    } else {
+                        RadioMessage::key("stream_failed").with("error", ev.error)
+                    });
+                    FollowUp::UpdateViews
+                }
             }
             AudioEventType::Spectrum => {
                 guard.playback.spectrum = Some(ev.spectrum);
@@ -974,9 +1194,20 @@ fn handle_audio_event(ctx: &Context, api: &WoxApi, ev: AudioEvent) {
         }
     };
 
+    if let Some(msg) = warning_log {
+        api.log(ctx, LogLevel::Warning, msg);
+    }
+
     match follow_up {
         FollowUp::None => {}
         FollowUp::UpdateViews => update_all_views(api),
+        FollowUp::Reconnect {
+            station,
+            locale,
+            attempt,
+        } => {
+            reconnect_station(ctx, api, station, locale, attempt);
+        }
         FollowUp::NextStation { filter, locale } => {
             change_station(ctx, api, &filter, false, locale);
         }
@@ -984,20 +1215,34 @@ fn handle_audio_event(ctx: &Context, api: &WoxApi, ev: AudioEvent) {
 }
 
 fn toggle_playback(ctx: &Context, api: &WoxApi) {
-    let (session_id, action) = {
+    let (session_id, action, next_status) = {
         let guard = lock_state();
         let Some(sid) = guard.playback.session_id.clone() else {
             return;
         };
-        let action = match guard.playback.status {
-            PlaybackStatus::Paused => AudioControlAction::Resume,
-            PlaybackStatus::Playing | PlaybackStatus::Connecting => AudioControlAction::Pause,
+        let (action, next_status) = match guard.playback.status {
+            PlaybackStatus::Paused => (AudioControlAction::Resume, PlaybackStatus::Playing),
+            PlaybackStatus::Playing | PlaybackStatus::Connecting => {
+                (AudioControlAction::Pause, PlaybackStatus::Paused)
+            }
             _ => return,
         };
-        (sid, action)
+        (sid, action, next_status)
     };
-    let opt = ControlAudioOption::new(session_id, action);
-    api.control_audio(ctx, opt);
+    let opt = ControlAudioOption::new(session_id.clone(), action);
+    let res = api.control_audio(ctx, opt);
+    if res.success {
+        let mut guard = lock_state();
+        if guard.playback.session_id.as_deref() == Some(session_id.as_str()) {
+            guard.playback.status = next_status;
+            if next_status == PlaybackStatus::Paused {
+                guard.playback.playing_since_ms = 0;
+                guard.playback.reconnect_attempts = 0;
+            }
+        }
+        drop(guard);
+        update_all_views(api);
+    }
 }
 
 fn set_volume(ctx: &Context, api: &WoxApi, value: i32) {
@@ -1167,7 +1412,10 @@ fn refresh_all_session_queries(api: &WoxApi) {
             .collect()
     };
     for ctx in contexts {
-        api.refresh_query(&ctx, RefreshQueryParam::default().preserve_selected_index(true));
+        api.refresh_query(
+            &ctx,
+            RefreshQueryParam::default().preserve_selected_index(true),
+        );
     }
 }
 
@@ -1202,7 +1450,11 @@ impl WoxPlugin for RadioPlugin {
         let (catalog_count, categories, updated_at_ms) = match catalog_info {
             Ok((meta, cats)) => (meta.count, cats, meta.updated_at_ms),
             Err(err) => {
-                api.log(ctx, LogLevel::Error, format!("Radio catalog load error: {err}"));
+                api.log(
+                    ctx,
+                    LogLevel::Error,
+                    format!("Radio catalog load error: {err}"),
+                );
                 (0, Categories::default(), 0)
             }
         };
@@ -1241,6 +1493,9 @@ impl WoxPlugin for RadioPlugin {
                 guard.sessions.clear();
                 guard.playback.status = PlaybackStatus::Stopped;
                 guard.playback.spectrum = None;
+                guard.playback.has_played = false;
+                guard.playback.playing_since_ms = 0;
+                guard.playback.reconnect_attempts = 0;
                 guard.playback.session_id.take()
             };
             if let Some(sid) = session_id {
@@ -1500,7 +1755,11 @@ impl WoxPlugin for RadioPlugin {
                     schedule_alarm_ephemeral(ctx, api, "catalog_sync_page", 200, "0");
                 }
                 Err(err) => {
-                    api.log(ctx, LogLevel::Error, format!("Radio quick sync failed: {err}"));
+                    api.log(
+                        ctx,
+                        LogLevel::Error,
+                        format!("Radio quick sync failed: {err}"),
+                    );
                     let empty = {
                         let mut guard = lock_state();
                         if guard.catalog_count == 0 {
@@ -1513,13 +1772,7 @@ impl WoxPlugin for RadioPlugin {
                     if empty {
                         refresh_all_session_queries(api);
                     }
-                    schedule_alarm_ephemeral(
-                        ctx,
-                        api,
-                        "catalog_sync_quick",
-                        RETRY_INTERVAL_MS,
-                        "",
-                    );
+                    schedule_alarm_ephemeral(ctx, api, "catalog_sync_quick", RETRY_INTERVAL_MS, "");
                 }
             },
             "catalog_sync_page" => {
@@ -1671,6 +1924,24 @@ impl WoxPlugin for RadioPlugin {
             &session_key,
         )))
     }
+
+    fn get_widget_snapshots(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        option: GetWidgetSnapshotsOption,
+    ) -> PluginResult<GetWidgetSnapshotsResult> {
+        widget::snapshots(ctx, api, option)
+    }
+
+    fn run_widget_action(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        option: RunWidgetActionOption,
+    ) -> PluginResult<RunWidgetActionResult> {
+        widget::widget_action(ctx, api, option)
+    }
 }
 
 export_wox_plugin!(RadioPlugin);
@@ -1730,17 +2001,8 @@ mod tests {
             "lhttp.qingting.fm:8080",
             "lhttp.qingting.fm:9090"
         ));
-        assert!(host_matches_pattern(
-            "cdn.qingting.fm",
-            "*.qingting.fm"
-        ));
-        assert!(!host_matches_pattern(
-            "qingting.fm",
-            "*.qingting.fm"
-        ));
-        assert!(!host_matches_pattern(
-            "evil-qingting.fm",
-            "*.qingting.fm"
-        ));
+        assert!(host_matches_pattern("cdn.qingting.fm", "*.qingting.fm"));
+        assert!(!host_matches_pattern("qingting.fm", "*.qingting.fm"));
+        assert!(!host_matches_pattern("evil-qingting.fm", "*.qingting.fm"));
     }
 }

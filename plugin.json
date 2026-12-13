@@ -6,7 +6,7 @@
     "Name": "i18n:radio_name",
     "Description": "i18n:radio_description",
     "Author": "qianlifeng",
-    "Version": "2.0.0",
+    "Version": "2.1.0",
     "MinWoxVersion": "2.5.2",
     "Runtime": "wasm",
     "Website": "https://github.com/qianlifeng/Wox.Plugin.Radio",
@@ -22,14 +22,60 @@
             "alarm"
         ]
     },
+    "Widgets": [
+        {
+            "Id": "now-playing",
+            "Name": "i18n:widget_now_playing_name",
+            "Description": "i18n:widget_now_playing_description",
+            "Template": "media"
+        },
+        {
+            "Id": "favorite-stations",
+            "Name": "i18n:widget_favorites_name",
+            "Description": "i18n:widget_favorites_description",
+            "Template": "list",
+            "Title": "i18n:widget_favorites_name",
+            "TitleIcon": "relative:images/radio.png"
+        }
+    ],
     "I18n": {
         "en_US": {
             "radio_name": "Radio",
-            "radio_description": "Play internet radio in Wox"
+            "radio_description": "Play internet radio in Wox",
+            "widget_now_playing_name": "Radio Player",
+            "widget_now_playing_description": "Show the current internet radio station with playback controls",
+            "widget_now_playing_empty": "Radio stopped",
+            "widget_now_playing_empty_subtitle": "Start your last played or favorite station",
+            "widget_favorites_name": "Favorite Stations",
+            "widget_favorites_description": "Quickly tune in to your favorite radio stations",
+            "widget_favorites_empty": "No favorite stations",
+            "widget_favorites_empty_subtitle": "Star a station in Radio to pin it here",
+            "widget_playing": "Playing",
+            "widget_connecting": "Connecting",
+            "widget_action_play": "Play",
+            "widget_action_pause": "Pause",
+            "widget_action_next": "Next Station",
+            "widget_action_play_station": "Play {title}",
+            "widget_action_pause_station": "Pause {title}"
         },
         "zh_CN": {
             "radio_name": "电台",
-            "radio_description": "在 Wox 中收听网络电台"
+            "radio_description": "在 Wox 中收听网络电台",
+            "widget_now_playing_name": "电台播放器",
+            "widget_now_playing_description": "显示当前播放的网络电台并控制播放",
+            "widget_now_playing_empty": "电台未播放",
+            "widget_now_playing_empty_subtitle": "继续收听上次播放或收藏的电台",
+            "widget_favorites_name": "收藏电台",
+            "widget_favorites_description": "一键收听你收藏的网络电台",
+            "widget_favorites_empty": "暂无收藏电台",
+            "widget_favorites_empty_subtitle": "在电台中收藏频道后会显示在这里",
+            "widget_playing": "播放中",
+            "widget_connecting": "连接中",
+            "widget_action_play": "播放",
+            "widget_action_pause": "暂停",
+            "widget_action_next": "下一个电台",
+            "widget_action_play_station": "播放 {title}",
+            "widget_action_pause_station": "暂停 {title}"
         },
         "ru_RU": {
             "radio_name": "Радио",

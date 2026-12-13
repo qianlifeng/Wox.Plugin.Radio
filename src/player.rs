@@ -19,6 +19,9 @@ pub struct PlaybackState {
     pub spectrum: Option<Vec<f64>>,
     pub error: Option<RadioMessage>,
     pub session_id: Option<String>,
+    pub has_played: bool,
+    pub playing_since_ms: i64,
+    pub reconnect_attempts: u32,
 }
 
 impl Default for PlaybackState {
@@ -30,6 +33,9 @@ impl Default for PlaybackState {
             spectrum: None,
             error: None,
             session_id: None,
+            has_played: false,
+            playing_since_ms: 0,
+            reconnect_attempts: 0,
         }
     }
 }
