@@ -32,10 +32,12 @@ use wox_plugin::{
 const ICON_RADIO: &str = "images/radio.png";
 const MAX_STREAM_RECONNECT_ATTEMPTS: u32 = 3;
 const STABLE_PLAYBACK_RESET_MS: i64 = 15_000;
-const ICON_NEXT_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 4v16l11-8zM19 5v14" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
-const ICON_RANDOM_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 6h3c5 0 5 12 10 12h3m-3-3 3 3-3 3M4 18h3c2 0 3-2 4-4m3-4c1-2 2-4 4-4h2m-3-3 3 3-3 3" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
-const ICON_ADD_FAV_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.4 6 .9-4.3 4.2 1 5.9L12 16.8 6.7 19.4l1-5.9L3.4 9.3l6-.9z"/></svg>"#;
-const ICON_REMOVE_FAV_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="var(--wox-theme-icon-color)" d="M12 2.5 15 8.7l6.8 1-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8-4.9-4.8 6.8-1z"/></svg>"#;
+const ICON_NEXT_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7v10l11-5zM19 6v12"/></svg>"#;
+const ICON_PLAY_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg>"#;
+const ICON_FILTER_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M6 12h12M10 18h4"/></svg>"#;
+const ICON_RANDOM_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3-1 4-2.5M15 7c1-1 2-1 3-1h3m-3-3 3 3-3 3"/></svg>"#;
+const ICON_ADD_FAV_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.4 6 .9-4.3 4.2 1 5.9L12 16.8 6.7 19.4l1-5.9L3.4 9.3l6-.9z"/></svg>"#;
+const ICON_REMOVE_FAV_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.4 6 .9-4.3 4.2 1 5.9L12 16.8 6.7 19.4l1-5.9L3.4 9.3l6-.9z"/><path d="M5 5l14 14"/></svg>"#;
 
 #[derive(Debug, Clone, Copy)]
 enum FilterKind {
@@ -355,6 +357,7 @@ fn build_category_results(
                         PlainQuery::input(query_text.clone()).with_context_data(context_data),
                     );
                 })
+                .with_icon(WoxImage::svg(ICON_FILTER_SVG))
                 .with_prevent_hide(true);
 
             QueryResult::new(title)
@@ -399,6 +402,7 @@ fn station_result(
         .action(ctx, locale.t("play_station"), move |act_ctx, act_api, _| {
             play_station(act_ctx, act_api, play_station_val.clone());
         })
+        .with_icon(WoxImage::svg(ICON_PLAY_SVG))
         .with_prevent_hide(true);
 
     let fav_station = station.clone();
