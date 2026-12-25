@@ -11,7 +11,7 @@ use wox_plugin::{
 pub const NOW_PLAYING_WIDGET_ID: &str = "now-playing";
 pub const FAVORITES_WIDGET_ID: &str = "favorite-stations";
 
-const APP_ICON: &str = "relative:images/radio.png";
+const APP_ICON: &str = "relative:images/app.svg";
 const ACTION_PLAY_LAST: &str = "play-last";
 const ACTION_NEXT: &str = "next";
 const MAX_ITEMS: usize = 12;

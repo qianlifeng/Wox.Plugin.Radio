@@ -29,7 +29,7 @@ use wox_plugin::{
     UpdatableResult, WoxApi, WoxImage, WoxPlugin, WoxPreview, WoxViewPreviewEvent,
 };
 
-const ICON_RADIO: &str = "images/radio.png";
+const ICON_RADIO: &str = "images/app.svg";
 const MAX_STREAM_RECONNECT_ATTEMPTS: u32 = 3;
 const STABLE_PLAYBACK_RESET_MS: i64 = 15_000;
 const ICON_NEXT_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7v10l11-5zM19 6v12"/></svg>"#;

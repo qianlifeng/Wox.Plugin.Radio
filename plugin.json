@@ -11,7 +11,7 @@
     "Runtime": "wasm",
     "Website": "https://github.com/qianlifeng/Wox.Plugin.Radio",
     "Entry": "plugin.wasm",
-    "Icon": "relative:images/radio.png",
+    "Icon": "relative:images/app.svg",
     "Permissions": {
         "Network": [
             "de1.api.radio-browser.info"
@@ -35,7 +35,7 @@
             "Description": "i18n:widget_favorites_description",
             "Template": "list",
             "Title": "i18n:widget_favorites_name",
-            "TitleIcon": "relative:images/radio.png"
+            "TitleIcon": "relative:images/app.svg"
         }
     ],
     "I18n": {
